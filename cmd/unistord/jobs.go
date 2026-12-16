@@ -412,7 +412,7 @@ func (a *adminAPI) startImport(w http.ResponseWriter, r *http.Request, name stri
 	}
 	now := time.Now().Unix()
 	acquired, cur, err := meta.AcquireImportLock(r.Context(), a.ms, name,
-		meta.ImportLock{JobID: job.rec.ID, Owner: job.rec.Owner, Heartbeat: now})
+		meta.ImportLock{JobID: job.rec.ID, Owner: job.rec.Owner, Heartbeat: now}, now, meta.ImportStaleSeconds)
 	if err != nil {
 		volume.Close()
 		if a.readOnlyGate(w, err) {

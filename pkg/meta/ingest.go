@@ -236,7 +236,7 @@ type ImportLock struct {
 // AcquireImportLock takes the volume's ingest lock. It reports
 // acquired=false with the current holder when a fresh lock exists
 // (caller answers 409). A stale lock (dead holder) is taken over.
-func AcquireImportLock(ctx context.Context, s Store, volume string, lock ImportLock) (acquired bool, cur ImportLock, err error) {
+func AcquireImportLock(ctx context.Context, s Store, volume string, lock ImportLock, now, staleSeconds int64) (acquired bool, cur ImportLock, err error) {
 	b, rev, err := s.Get(ctx, PrefixImportLocks, volume)
 	if errors.Is(err, ErrNotFound) {
 		nb, merr := json.Marshal(lock)
@@ -257,6 +257,9 @@ func AcquireImportLock(ctx context.Context, s Store, volume string, lock ImportL
 	if uerr := json.Unmarshal(b, &cur); uerr != nil {
 		return false, cur, uerr
 	}
+	if now-cur.Heartbeat < staleSeconds {
+		return false, cur, nil // a fresh holder keeps the lock
+	}
 	nb, merr := json.Marshal(lock)
 	if merr != nil {
 		return false, cur, merr
@@ -275,7 +278,7 @@ func AcquireImportLock(ctx context.Context, s Store, volume string, lock ImportL
 func TakeoverImportLock(ctx context.Context, s Store, volume string, lock ImportLock, now, staleSeconds int64) (acquired bool, cur ImportLock, err error) {
 	b, rev, err := s.Get(ctx, PrefixImportLocks, volume)
 	if errors.Is(err, ErrNotFound) {
-		return AcquireImportLock(ctx, s, volume, lock)
+		return AcquireImportLock(ctx, s, volume, lock, now, staleSeconds)
 	}
 	if err != nil {
 		return false, cur, err

@@ -542,6 +542,14 @@ func TestImportChecksumFile(t *testing.T) {
 			if code != http.StatusAccepted {
 				t.Fatalf("%s %s: import: %d %s", tc.body, tc.path, code, msg)
 			}
+			var resp map[string]any
+			if err := json.Unmarshal([]byte(msg), &resp); err != nil {
+				t.Fatalf("%s %s: decode accepted: %v (%s)", tc.body, tc.path, err, msg)
+			}
+			job := waitJob(t, h, resp["job_id"].(string), 30*time.Second)
+			if job["state"] != "completed" {
+				t.Fatalf("%s %s: job: %+v", tc.body, tc.path, job)
+			}
 			continue
 		}
 		if code != http.StatusBadGateway {

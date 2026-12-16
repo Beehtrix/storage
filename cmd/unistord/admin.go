@@ -1249,16 +1249,28 @@ func (a *adminAPI) handleImportBody(w http.ResponseWriter, r *http.Request) {
 	// the boundary (EOF = done). The per-volume ingest lock guards it
 	// too: a body push and a URL ingest interleaving would corrupt.
 	lockJob := "body:" + a.owner()
-	acquired, cur, lerr := meta.AcquireImportLock(r.Context(), a.ms, name,
-		meta.ImportLock{JobID: lockJob, Owner: a.owner(), Heartbeat: time.Now().Unix()})
+	now := time.Now().Unix()
+	lock := meta.ImportLock{JobID: lockJob, Owner: a.owner(), Heartbeat: now}
+	acquired, cur, lerr := meta.AcquireImportLock(r.Context(), a.ms, name, lock, now, meta.ImportStaleSeconds)
 	if lerr != nil && !meta.IsReadOnly(lerr) {
 		jsonError(w, http.StatusInternalServerError, "import lock: %v", lerr)
 		return
 	}
-	if lerr == nil && !acquired && time.Now().Unix()-cur.Heartbeat < meta.ImportStaleSeconds {
-		jsonError(w, http.StatusConflict,
-			"volume %q is already being imported (job %s)", name, cur.JobID)
-		return
+	if lerr == nil && !acquired {
+		if now-cur.Heartbeat < meta.ImportStaleSeconds {
+			jsonError(w, http.StatusConflict,
+				"volume %q is already being imported (job %s)", name, cur.JobID)
+			return
+		}
+		acquired, _, lerr = meta.TakeoverImportLock(r.Context(), a.ms, name, lock, now, meta.ImportStaleSeconds)
+		if lerr != nil {
+			jsonError(w, http.StatusInternalServerError, "import lock: %v", lerr)
+			return
+		}
+		if !acquired {
+			jsonError(w, http.StatusConflict, "volume %q is already being imported", name)
+			return
+		}
 	}
 	var n int64
 	err = streamImport(r.Context(), vol, r.Body, offset, 0, nil, nil, &n, a.importMaxSize)
